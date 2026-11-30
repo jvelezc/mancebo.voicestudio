@@ -33,3 +33,22 @@ def test_language_specific_case_variant_overrides_global():
         {'term': 'gif', 'replacement': 'local', 'type': 'respelling', 'language': 'en', 'enabled': 1},
     ]
     assert apply_lexicon('GIF gif', entries_for_language(entries, 'en-US')) == 'local local'
+
+
+def test_omnivoice_english_dub_lowers_valid_saved_cmu_and_respects_inline_override():
+    from services.pronunciation import apply_pronunciation
+
+    entries = [
+        {"term": "bass", "replacement": "b ey1 s", "type": "cmu", "language": "en", "enabled": 1},
+        {"term": "guitar", "replacement": "INVALID EH99", "type": "cmu", "language": "en", "enabled": 1},
+    ]
+    line = "Play the bass guitar, then catch a [[bass|bass]]."
+    assert apply_pronunciation(line, entries, "en-US", omnivoice_english=True) == (
+        "Play the [B EY1 S] guitar, then catch a bass."
+    )
+    assert apply_pronunciation(line, entries, "en-US") == (
+        "Play the bass guitar, then catch a bass."
+    )
+    assert apply_pronunciation(line, entries, "es", omnivoice_english=True) == (
+        "Play the bass guitar, then catch a bass."
+    )

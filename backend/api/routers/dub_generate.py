@@ -19,7 +19,7 @@ from core.config import DUB_DIR, VOICES_DIR, dub_seg_path
 from core.path_security import contained_join
 from core.logging_utils import log_safe
 from core.tasks import task_manager
-from schemas.requests import DubRequest
+from schemas.requests import DubRequest, SpokenLineText
 from services.model_manager import _gpu_pool, await_free_engine, run_on_gpu_pool_guarded
 from services.srt_parser import vouch_cue_source
 from services.tts_backend import (
@@ -56,6 +56,19 @@ from services.dub_pipeline import (
 from omnivoice.utils.voice_design import heal_design_instruct
 
 logger = logging.getLogger("omnivoice.dub")
+
+
+async def _retry_stopped_speech_segment(generate, cancelled):
+    from engines.audiocpp import ManagedSpeechTimeout
+
+    try:
+        return await generate()
+    except ManagedSpeechTimeout as error:
+        if not error.server_stopped or cancelled():
+            raise
+        logger.warning("Retrying one dubbing segment after a confirmed speech engine stop")
+        return await generate()
+
 
 def _validate_render_languages(backend, req, seg_ids, regen_only, spoken_texts):
     """Validate the final local render set, including repaired cache misses."""
@@ -590,13 +603,18 @@ async def dub_generate(job_id: str, req: DubRequest):
 
     async def _render(task_id, voice_lease, stage_dir):
         total = len(req.segments)
-        from services.pronunciation import speech_text_preparer
+        from services.pronunciation import prepare_speech_text, speech_text_preparer
 
         def _prepare_segments():
-            prepare_text = speech_text_preparer()
+            prepare_text = speech_text_preparer(
+                omnivoice_english=getattr(backend, "id", engine_id) in ("omnivoice", "omnivoice-subprocess"),
+            )
             return [
-                prepare_text(segment.text, segment.target_lang or req.language,
-                             profile_id=segment.profile_id or None)
+                prepare_speech_text(
+                    segment.spoken_text, segment.target_lang or req.language, dictionary=False
+                ) if segment.spoken_text is not None else prepare_text(
+                    segment.text, segment.target_lang or req.language, profile_id=segment.profile_id or None
+                )
                 for segment in req.segments
             ]
 
@@ -1665,17 +1683,23 @@ async def dub_generate(job_id: str, req: DubRequest):
                     # segment's budget instead of ending the dub; past it the
                     # busy error fails the job, never a silent gap.
                     _seg_budget = generate_timeout_s(spoken_texts[i], engine=backend)
-                    audio_tensor = await await_free_engine(
-                        lambda: run_on_gpu_pool_guarded(
-                            lambda: _gen(
-                                spoken_texts[i], seg_lang, seg_instruct, _dur_for_tts,
-                                _num_step, req.guidance_scale, seg_speed, seg_profile, seg_effect_preset,
+
+                    async def generate_segment():
+                        return await await_free_engine(
+                            lambda: run_on_gpu_pool_guarded(
+                                lambda: _gen(
+                                    spoken_texts[i], seg_lang, seg_instruct, _dur_for_tts,
+                                    _num_step, req.guidance_scale, seg_speed, seg_profile, seg_effect_preset,
+                                ),
+                                what="Dub generate",
+                                timeout=_seg_budget,
                             ),
-                            what="Dub generate",
-                            timeout=_seg_budget,
-                        ),
-                        budget_s=_seg_budget, what="Dub engine",
-                        is_cancelled=lambda: task_manager.is_cancelled(task_id),
+                            budget_s=_seg_budget, what="Dub engine",
+                            is_cancelled=lambda: task_manager.is_cancelled(task_id),
+                        )
+
+                    audio_tensor = await _retry_stopped_speech_segment(
+                        generate_segment, lambda: task_manager.is_cancelled(task_id)
                     )
                 _t_tts += time.perf_counter() - _t_tts_0
 
@@ -1805,6 +1829,7 @@ async def dub_generate(job_id: str, req: DubRequest):
 
                 from core import diagnostic_reports
                 from core.failure import licence_required_detail
+                from engines.audiocpp import ManagedSpeechTimeout
                 licence = licence_required_detail(e)
                 reported = False
                 missing_source = isinstance(e, SourceReferenceMissingError)
@@ -1816,6 +1841,8 @@ async def dub_generate(job_id: str, req: DubRequest):
                 error_frame = {'type': 'error', 'segment': i, 'segment_id': seg_id, 'error': error_detail}
                 if missing_source:
                     error_frame['error_code'] = SourceReferenceMissingError.code
+                if isinstance(e, ManagedSpeechTimeout):
+                    error_frame['error_code'] = "dub_speech_engine_timeout"
                 if licence is not None:
                     # Keep the expected refusal distinguishable after its
                     # exception has become a persisted task-stream frame.
@@ -2233,6 +2260,7 @@ class SegmentPreviewRequest(BaseModel):
     # bare "preview" (greptile).
     segment_id: Optional[str] = None
     text: str
+    spoken_text: SpokenLineText | None = None
     language: str = "Auto"
     instruct: Optional[str] = None
     profile_id: Optional[str] = None
@@ -2267,7 +2295,10 @@ async def preview_segment(job_id: str, req: SegmentPreviewRequest):
     lang = req.language if req.language != "Auto" else None
     from services.pronunciation import prepare_speech_text
     spoken_text = await asyncio.to_thread(
-        prepare_speech_text, req.text, lang, profile_id=req.profile_id,
+        prepare_speech_text,
+        req.spoken_text if req.spoken_text is not None else req.text,
+        lang, profile_id=req.profile_id, dictionary=None if req.spoken_text is None else False,
+        omnivoice_english=getattr(backend, "id", "") in ("omnivoice", "omnivoice-subprocess"),
     )
 
     def _gen():

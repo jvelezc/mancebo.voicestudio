@@ -50,6 +50,9 @@ from services.dub_qc import _NO_SPACE_SCRIPT
 # sentence that uses it, where ``\b`` never matches, so an edge in one of these
 # scripts gets no boundary.
 _NO_SPACE_CHAR = re.compile(f"[{_NO_SPACE_SCRIPT}]")
+_CMU_PHONES = frozenset(
+    "AA AE AH AO AW AY B CH D DH EH ER EY F G HH IH IY JH K L M N NG OW OY P R S SH T TH UH UW V W Y Z ZH".split()
+)
 
 
 def _needs_boundary(ch: str) -> bool:
@@ -353,14 +356,14 @@ def _overlay(base: dict[str, str], layer: dict[str, str]) -> None:
 
 def entries_for_language(
     entries, language: Optional[str], profile_id: Optional[str] = None,
+    *, omnivoice_english: bool = False,
 ) -> dict[str, str]:
     """Collapse DB rows into a ``{term: replacement}`` map for ``apply_lexicon``.
 
     Filters to ``enabled`` rows whose scope is global (``*``) OR whose language
-    resolves to the request language (see ``language_scope_key``). Only the **respelling** path produces a
-    plain substitution here (Phase 1); IPA/CMU rows that carry no respelling are
-    skipped at this layer (they're handled — or honestly degraded — by the
-    engine-markup path, never silently mangling text). A language-specific row
+    resolves to the request language (see ``language_scope_key``). CMU entries
+    can produce bracketed phoneme markup for OmniVoice English. All other
+    requests use respelling rows. A language-specific row
     overrides a global row with the same (case-folded) term, so a per-language
     pronunciation can refine the global default.
 
@@ -373,6 +376,7 @@ def entries_for_language(
     ``type``, ``language``, ``enabled`` keys (a ``sqlite3.Row`` works directly).
     """
     scope_matches = _scope_matcher(language)
+    apply_cmu = omnivoice_english and language_scope_key(language) == "en"
     voice = (profile_id or "").strip()
     # Layers, least to most specific: global, language, voice, voice+language.
     layers: list[dict[str, str]] = [{}, {}, {}, {}]
@@ -387,9 +391,15 @@ def entries_for_language(
             continue
         etype = (e["type"] or "respelling").strip().lower()
         replacement = e["replacement"] if e["replacement"] is not None else ""
-        # Phase 1: only respelling rows substitute text. IPA/CMU rows without a
-        # respelling fall through (Phase 2 lowers them to engine markup); we do
-        # NOT feed a raw IPA string into the grapheme stream.
+        if etype == "cmu" and apply_cmu:
+            phones = str(replacement).upper().split()
+            if not phones or any(
+                (phone[:-1] if phone[-1] in "012" else phone) not in _CMU_PHONES
+                for phone in phones
+            ):
+                continue
+            replacement = "[" + " ".join(phones) + "]"
+            etype = "respelling"
         if etype != "respelling":
             continue
         row_voice = _row_profile(e)
@@ -529,6 +539,7 @@ def apply_pronunciation(
     *,
     lexicon: Optional[dict] = None,
     profile_id: Optional[str] = None,
+    omnivoice_english: bool = False,
 ) -> str:
     """Apply the pronunciation dictionary + inline overrides to ``text``.
 
@@ -549,7 +560,9 @@ def apply_pronunciation(
     """
     if not text:
         return text or ""
-    merged = entries_for_language(entries or [], language, profile_id)
+    merged = entries_for_language(
+        entries or [], language, profile_id, omnivoice_english=omnivoice_english,
+    )
     if lexicon:
         # Project-local JSON overlays the DB defaults; project wins on conflict.
         merged.update(normalize_lexicon(lexicon))
@@ -608,6 +621,7 @@ def prepare_speech_text(
     *,
     profile_id: Optional[str] = None,
     dictionary: Optional[bool] = None,
+    omnivoice_english: bool = False,
 ) -> str:
     """Resolve spoken text once, before chunking or building synthesis keys.
 
@@ -615,10 +629,14 @@ def prepare_speech_text(
     again. Voice/language scope and inline precedence use the same dictionary
     machinery as the editor. Audiobooks retain their project-lexicon path.
     """
-    return speech_text_preparer(dictionary=dictionary)(text, language, profile_id=profile_id)
+    return speech_text_preparer(dictionary=dictionary, omnivoice_english=omnivoice_english)(
+        text, language, profile_id=profile_id,
+    )
 
 
-def speech_text_preparer(*, dictionary: Optional[bool] = None) -> Callable[..., str]:
+def speech_text_preparer(
+    *, dictionary: Optional[bool] = None, omnivoice_english: bool = False,
+) -> Callable[..., str]:
     """Snapshot saved entries for one render, including batch/retry attempts.
 
     Prepared cache inputs and actual inference must use the same respellings
@@ -636,6 +654,7 @@ def speech_text_preparer(*, dictionary: Optional[bool] = None) -> Callable[..., 
 
         return apply_pronunciation(
             normalize_for_tts(text, language), rows, language, profile_id=profile_id,
+            omnivoice_english=omnivoice_english,
         )
 
     return prepare
