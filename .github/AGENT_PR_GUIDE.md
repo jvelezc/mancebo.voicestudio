@@ -3,7 +3,10 @@
 Give this file to your coding agent before it starts. Each rule links to its
 source in [CONTRIBUTING.md](CONTRIBUTING.md) or [CLAUDE.md](../CLAUDE.md).
 
-1. **Sign the CLA first.** The person submitting the work posts this exact line,
+1. **Sign the CLA for upstream pull requests.** This applies when the pull
+   request targets `debpalash/VoiceStudio`. Internal pull requests in
+   `jvelezc/mancebo.voicestudio` use the fork's regular review and CI.
+   For upstream work, the person submitting posts this exact line,
    on its own line, as a new comment on the
    [signing issue (#2586)](https://github.com/debpalash/VoiceStudio/issues/2586)
    or on the pull request. Until then the pull request stays a draft and CI waits.
@@ -11,10 +14,9 @@ source in [CONTRIBUTING.md](CONTRIBUTING.md) or [CLAUDE.md](../CLAUDE.md).
    I have read the VoiceStudio CLA 1.0 and I hereby sign it.
    ```
    ([Contribution licensing](CONTRIBUTING.md#contribution-licensing))
-2. **Start from the latest `main`.** Fetch `main` from
-   the upstream repository (`https://github.com/debpalash/VoiceStudio.git`; in a
-   fork `origin` may be stale), branch from it, and merge it again right before
-   you push.
+2. **Start from the latest `main`.** Fetch `main` from the repository that
+   will receive the pull request, branch from it, and synchronize again before
+   you push. For a change to the Mancebo fork, use the fork's `main`.
 3. **One focused change.** One fix or feature per pull request; no giant or
    mixed pull requests. ([Pull Requests](CONTRIBUTING.md#pull-requests))
 4. **Fix the root cause.** Fix the whole class of the bug, not one symptom, and
