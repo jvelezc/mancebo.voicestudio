@@ -650,6 +650,7 @@
       "segment_id",
       "speaker_similarity",
       "speed",
+      "spoken_text",
       "text",
       "voice_match"
     ],
