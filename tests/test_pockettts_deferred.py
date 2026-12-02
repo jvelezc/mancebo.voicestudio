@@ -95,14 +95,23 @@ def test_direct_construction_rejects_intel_mac(monkeypatch, mock_settings_store)
         _backend_cls()()
 
 
-def test_ci_verifies_intel_mac_as_the_documented_remote_only_host():
+def test_manual_packaging_verifies_intel_mac_as_the_documented_remote_only_host():
     from pathlib import Path
 
-    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text(
-        "utf-8"
-    )
-    assert "label: macOS Intel\n            backend_supported: false" in workflow
-    assert "name: Verify the documented Intel Mac contract" in workflow
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    rehearsal = yaml.load((workflows / "electron-build.yml").read_text("utf-8"), Loader=yaml.BaseLoader)
+    assert set(rehearsal["on"]) == {"workflow_dispatch"}
+    package = rehearsal["jobs"]["package"]
+    intel = next(leg for leg in package["strategy"]["matrix"]["include"] if leg["target"] == "x86_64-apple-darwin")
+    assert (intel["platform"], intel["runner"], intel["local_runtime"]) == ("darwin", "macos-15-intel", "false")
+    check = next(step for step in package["steps"] if step.get("name") == "Verify the documented Intel Mac contract")
+    assert check["if"] == "matrix.platform == 'darwin' && !matrix.local_runtime"
+    assert 'assert platform.machine() == "x86_64"' in check["run"]
+    assert 'assert "Intel Macs are not supported" in docs' in check["run"]
+
+    workflow = (workflows / "ci.yml").read_text("utf-8")
     # What must hold is that the pockettts extra is installed ONLY on the
     # backend-supported legs — not how the sync is invoked. Pinning the exact
     # command made an unrelated CI hardening change (routing every sync through

@@ -163,7 +163,7 @@ jobs:
 
   ios:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.runtime != 'false' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.changes.outputs.runtime != 'false' }}
     # Same SDK as the TestFlight upload, so App Store toolchain breaks show up here first.
     runs-on: macos-26
     # Cold simulator/device compilation can exhaust an hour after tests pass, and a
@@ -357,7 +357,7 @@ jobs:
   # here they are fetched for the test with its explicit test-licence flag.
   ios-inference:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.runtime != 'false' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.changes.outputs.runtime != 'false' }}
     # Standard Intel runners have 14 GB RAM; standard ARM runners have 7 GB.
     # The verified OmniVoice pack requires 8 GB, including inference headroom.
     runs-on: macos-15-intel

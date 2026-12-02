@@ -30,10 +30,14 @@ def dub(monkeypatch, tmp_path):
     (checkpoint / "model.safetensors").write_bytes(b"fixture weights")
     monkeypatch.setenv("OMNIVOICE_MODEL", str(checkpoint))
     events, generated = [], []
-    state = {"fail_on_call": None, "cancel_after": None, "model_identity": "checkpoint-a"}
+    state = {"fail_on_call": None, "cancel_after": None, "model_identity": "checkpoint-a",
+             "managed_timeout_calls": set(), "managed_server_stopped": True}
 
     def generate(**kwargs):
         generated.append(kwargs)
+        if len(generated) in state["managed_timeout_calls"]:
+            from engines.audiocpp import ManagedSpeechTimeout
+            raise ManagedSpeechTimeout(state["managed_server_stopped"])
         if state["fail_on_call"] == len(generated):
             raise RuntimeError("engine crashed")
         return torch.ones(1, 24000) * 0.1
@@ -119,6 +123,32 @@ def test_reused_segment_is_byte_identical_to_what_was_rendered(dub):
     recovered = (dub.journal / "seg_a.wav").read_bytes()
     dub.run()
     assert (dub.path / "seg_en_a.wav").read_bytes() == recovered
+
+
+def test_managed_timeout_restarts_only_the_failed_line(dub):
+    dub.state["managed_timeout_calls"] = {2}
+    events = dub.run()
+    assert any(event["type"] == "done" for event in events)
+    assert [line["text"] for line in dub.generated] == ["line 0", "line 1", "line 1", "line 2", "line 3"]
+
+
+def test_unconfirmed_engine_stop_does_not_retry_and_names_the_line(dub):
+    dub.state["managed_timeout_calls"] = {2}
+    dub.state["managed_server_stopped"] = False
+    events = dub.run()
+    assert not any(event["type"] == "done" for event in events)
+    error = next(event for event in events if event.get("error_code") == "dub_speech_engine_timeout")
+    assert error["segment_id"] == "b"
+    assert [line["text"] for line in dub.generated] == ["line 0", "line 1"]
+
+
+def test_spoken_version_changes_audio_without_changing_the_caption(dub):
+    segments = [dict(line) for line in SEGMENTS]
+    segments[1] = dict(segments[1], text="Read it aloud", spoken_text="Red it aloud")
+    events = dub.run(segments=segments)
+    assert any(event["type"] == "done" for event in events)
+    assert [line["text"] for line in dub.generated][1] == "Red it aloud"
+    assert dub.job["segments"][1]["text"] == "Read it aloud"
 
 
 def test_recovered_speech_is_not_watermarked_again(dub, monkeypatch):

@@ -1,8 +1,10 @@
-from pydantic import BaseModel, Field, field_validator, model_validator
-from typing import List, Literal, Optional
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from typing import Annotated, List, Literal, Optional
 
 from services.audio_dsp import EFFECT_PRESETS
 from services.speaker_similarity import SpeakerSimilarity
+
+SpokenLineText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)]
 
 class ExportRequest(BaseModel):
     source_filename: str
@@ -21,6 +23,7 @@ class DubSegment(BaseModel):
     start: float
     end: float
     text: str
+    spoken_text: SpokenLineText | None = None
     instruct: str = ""       # Per-segment voice override
     profile_id: str = ""     # Per-segment voice profile
     speaker_similarity: Optional[SpeakerSimilarity] = None

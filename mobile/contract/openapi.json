@@ -2253,6 +2253,19 @@
       ],
       "title": "Speed"
      },
+     "spoken_text": {
+      "anyOf": [
+       {
+        "maxLength": 20000,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Spoken Text"
+     },
      "start": {
       "title": "Start",
       "type": "number"
@@ -3901,6 +3914,19 @@
       "default": 1.0,
       "title": "Speed",
       "type": "number"
+     },
+     "spoken_text": {
+      "anyOf": [
+       {
+        "maxLength": 20000,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Spoken Text"
      },
      "text": {
       "title": "Text",

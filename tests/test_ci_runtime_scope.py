@@ -202,6 +202,30 @@ def test_backend_smokes_run_despite_a_skipped_internal_approval():
     assert "needs.changes.outputs.runtime != 'false'" in smoke["if"]
 
 
+@pytest.mark.parametrize(("filename", "job_id", "runners"), [
+    ("action-contracts.yml", "contracts", {"ubuntu-24.04", "windows-latest"}),
+    ("install-smoke.yml", "install", {"ubuntu-22.04", "windows-latest"}),
+    ("cosyvoice-dependencies.yml", "native-dependencies", {"ubuntu-22.04", "windows-2022"}),
+    ("ci.yml", "smoke-matrix", {"ubuntu-22.04", "windows-2022"}),
+])
+def test_routine_checks_use_standard_linux_and_windows_runners(filename, job_id, runners):
+    workflow = yaml.load((ROOT / ".github/workflows" / filename).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    matrix = workflow["jobs"][job_id]["strategy"]["matrix"]
+    configured = matrix["os"] if "os" in matrix else [entry["os"] for entry in matrix["include"]]
+    assert set(configured) == runners
+
+
+def test_ios_validation_is_manual_and_android_still_runs_on_linux():
+    workflow = yaml.load((ROOT / ".github/workflows/mobile.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    jobs = workflow["jobs"]
+    assert "workflow_dispatch" in workflow["on"]
+    for name in ("ios", "ios-inference"):
+        assert "github.event_name == 'workflow_dispatch'" in jobs[name]["if"]
+    for name in ("android", "android-inference"):
+        assert jobs[name]["runs-on"] == "ubuntu-24.04"
+        assert "workflow_dispatch" not in jobs[name]["if"]
+
+
 # ── The CLA hold ────────────────────────────────────────────────────────
 
 ALICE = {"login": "alice", "id": 1001, "type": "User"}
@@ -222,12 +246,12 @@ def test_cla_held(pr, signed, held):
     assert scope.cla_held(pr, signed) is held
 
 
-def _scope_main(tmp_path, monkeypatch, event_name, event, api, argv=()):
+def _scope_main(tmp_path, monkeypatch, event_name, event, api, argv=(), *, repo="debpalash/VoiceStudio"):
     path = tmp_path / "event.json"
     path.write_text(json.dumps(event))
     output = tmp_path / "output"
     for key, value in {"GITHUB_EVENT_PATH": str(path), "GITHUB_EVENT_NAME": event_name,
-                       "GITHUB_REPOSITORY": "owner/repo", "GITHUB_OUTPUT": str(output)}.items():
+                       "GITHUB_REPOSITORY": repo, "GITHUB_OUTPUT": str(output)}.items():
         monkeypatch.setenv(key, value)
     calls = []
 
@@ -258,6 +282,14 @@ def test_unsigned_opener_skips_runtime_ci_explicitly(tmp_path, monkeypatch):
     event = {"number": 7, "pull_request": {"user": ALICE}}
     out, _ = _scope_main(tmp_path, monkeypatch, "pull_request", event, _api(set()))
     assert out == "runtime=false\ncla=held\n"
+
+
+def test_internal_fork_pr_runs_runtime_ci_without_upstream_cla_lookup(tmp_path, monkeypatch):
+    event = {"number": 7, "pull_request": {"user": ALICE}}
+    out, calls = _scope_main(tmp_path, monkeypatch, "pull_request", event, _api(set()),
+                             repo="jvelezc/mancebo.voicestudio")
+    assert out == "runtime=true\ncla=clear\n"
+    assert calls == ["repos/jvelezc/mancebo.voicestudio/pulls/7/files"]
 
 
 @pytest.mark.parametrize("signed,labels", [({1001}, ()), (set(), ("cla-override",))])

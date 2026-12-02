@@ -181,6 +181,12 @@ def decode_speech_json(obj: dict) -> tuple[int, object]:
 # ── backend ─────────────────────────────────────────────────────────────────
 
 
+class ManagedSpeechTimeout(RuntimeError):
+    def __init__(self, server_stopped: bool):
+        super().__init__("The managed speech engine timed out.")
+        self.server_stopped = server_stopped
+
+
 class AudioCPPBackend(TTSBackend):
     """Breeze-TTS-2 through a parent-managed ``audiocpp_server``."""
 
@@ -589,10 +595,14 @@ class AudioCPPBackend(TTSBackend):
                     "/v1/audio/speech", payload, timeout=timeout,
                 )
             except TimeoutError:
+                process = self._proc
                 self._terminate_server()
-                raise RuntimeError(
-                    "audio.cpp generation timed out; its managed server was reset"
-                ) from None
+                stopped = process is not None and process.poll() is not None
+                if not stopped:
+                    # Keep ownership so the next call cannot start a second
+                    # instance while an unconfirmed process is still alive.
+                    self._proc = process
+                raise ManagedSpeechTimeout(stopped) from None
         sr, wav_np = decode_speech_json(obj)
         self._sr = sr
         wav = torch.from_numpy(wav_np).float()
