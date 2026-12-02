@@ -202,6 +202,30 @@ def test_backend_smokes_run_despite_a_skipped_internal_approval():
     assert "needs.changes.outputs.runtime != 'false'" in smoke["if"]
 
 
+@pytest.mark.parametrize(("filename", "job_id", "runners"), [
+    ("action-contracts.yml", "contracts", {"ubuntu-24.04", "windows-latest"}),
+    ("install-smoke.yml", "install", {"ubuntu-22.04", "windows-latest"}),
+    ("cosyvoice-dependencies.yml", "native-dependencies", {"ubuntu-22.04", "windows-2022"}),
+    ("ci.yml", "smoke-matrix", {"ubuntu-22.04", "windows-2022"}),
+])
+def test_routine_checks_use_standard_linux_and_windows_runners(filename, job_id, runners):
+    workflow = yaml.load((ROOT / ".github/workflows" / filename).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    matrix = workflow["jobs"][job_id]["strategy"]["matrix"]
+    configured = matrix["os"] if "os" in matrix else [entry["os"] for entry in matrix["include"]]
+    assert set(configured) == runners
+
+
+def test_ios_validation_is_manual_and_android_still_runs_on_linux():
+    workflow = yaml.load((ROOT / ".github/workflows/mobile.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    jobs = workflow["jobs"]
+    assert "workflow_dispatch" in workflow["on"]
+    for name in ("ios", "ios-inference"):
+        assert "github.event_name == 'workflow_dispatch'" in jobs[name]["if"]
+    for name in ("android", "android-inference"):
+        assert jobs[name]["runs-on"] == "ubuntu-24.04"
+        assert "workflow_dispatch" not in jobs[name]["if"]
+
+
 # ── The CLA hold ────────────────────────────────────────────────────────
 
 ALICE = {"login": "alice", "id": 1001, "type": "User"}

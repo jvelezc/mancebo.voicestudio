@@ -3,8 +3,8 @@
 v0.5.8-beta.4's packaging broke only at tag time: no pull request built the bundled
 CLI inside a packaged app (macOS kept a link into a deleted build folder; the Linux
 public entry rejected the switches the packaged smoke test passes). ci.yml's
-release smoke builds the unpacked app with electron-builder and runs the release's
-packaged-app checks on the release's own Linux and macOS runners.
+release smoke builds the unpacked Linux app with electron-builder and runs the
+release's packaged-app checks. The tagged release builds macOS packages.
 """
 from __future__ import annotations
 
@@ -36,7 +36,8 @@ def _legs(job: dict) -> dict[str, dict]:
 def test_release_smoke_uses_the_release_runners_and_targets():
     legs = _legs(JOB)
     release = {leg["target"]: leg for leg in RELEASE["strategy"]["matrix"]["include"]}
-    assert set(legs) == {"linux", "darwin"}
+    assert set(legs) == {"linux"}
+    assert any(leg["platform"] == "darwin" for leg in release.values())
     for leg in legs.values():
         # Jammy on Linux: the glibc floor of the Snap base the .deb is repackaged onto.
         shipped = release[leg["target"]]
@@ -117,10 +118,10 @@ def test_the_bundled_uv_is_staged_by_one_script_everywhere():
         assert "<<'NODE'" not in _runs(job)
 
 
-def test_each_desktop_os_runs_the_cli_bundle_smoke_exactly_once():
+def test_routine_desktop_ci_runs_cli_bundle_smoke_on_linux_and_windows():
     smoke = "node electron/tests/cli-bundle-smoke.mjs"
     desktop = next(s for s in CI["jobs"]["electron-ui"]["steps"] if smoke in s.get("run", ""))
     assert "runner.os == 'Windows'" in desktop["if"]
     assert {leg["label"] for leg in CI["jobs"]["electron-ui"]["strategy"]["matrix"]["include"]} == {
-        "macOS", "Windows", "Linux"}
-    assert {leg["label"] for leg in _legs(JOB).values()} == {"macOS", "Linux"}
+        "Windows", "Linux"}
+    assert {leg["label"] for leg in _legs(JOB).values()} == {"Linux"}

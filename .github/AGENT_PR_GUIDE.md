@@ -3,6 +3,18 @@
 Give this file to your coding agent before it starts. Each rule links to its
 source in [CONTRIBUTING.md](CONTRIBUTING.md) or [CLAUDE.md](../CLAUDE.md).
 
+## Mancebo fork checks
+
+Routine checks use standard GitHub-hosted Linux and Windows runners for
+backend, desktop, packaging, contracts, and security. Android builds use
+Linux. Run the mobile workflow manually to validate iOS. Mac and iOS release
+workflows run for their release events or manual dispatch.
+
+Merge internal pull requests once **Tests (backend + frontend)** and the
+applicable security checks pass.
+
+## Pull request steps
+
 1. **Sign the CLA for upstream pull requests.** This applies when the pull
    request targets `debpalash/VoiceStudio`. Internal pull requests in
    `jvelezc/mancebo.voicestudio` use the fork's regular review and CI.

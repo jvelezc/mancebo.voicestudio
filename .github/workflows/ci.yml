@@ -716,7 +716,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-26, label: macOS }
+          # The Mancebo fork runs routine desktop CI on standard Linux and Windows runners.
           - { os: windows-2022, label: Windows }
           - { os: ubuntu-24.04, label: Linux }
     defaults:
@@ -852,9 +852,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The release's runners and targets (electron-release.yml `package`).
+          # Match the Linux release runner and target. Apple builds run in the release workflow.
           - { runner: ubuntu-22.04, label: Linux, platform: linux, arch: x64, target: x86_64-unknown-linux-gnu, flags: --linux --x64 }
-          - { runner: macos-26, label: macOS, platform: darwin, arch: arm64, target: aarch64-apple-darwin, flags: --mac --arm64 }
     defaults:
       run:
         shell: bash
@@ -1009,12 +1008,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
-            label: macOS
-            backend_supported: true
-          - os: macos-15-intel
-            label: macOS Intel
-            backend_supported: false
           - os: windows-2022
             label: Windows
             backend_supported: true
